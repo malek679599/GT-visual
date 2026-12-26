@@ -30,6 +30,11 @@ jobs:
         with:
           python-version: '3.11'
 
+      - name: Set up compatible Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.13
+
       - name: Download and verify RealESRGAN x2plus checkpoint
         shell: bash
         run: |
@@ -53,6 +58,7 @@ jobs:
 
       - name: Build debug APK
         run: |
+          gradle --version
           gradle --no-daemon :app:assembleDebug
 
       - uses: actions/upload-artifact@v4
