@@ -1,0 +1,80 @@
+name: Export RealESRGAN x2plus to LiteRT
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - ".github/workflows/export-realesrgan-litert.yml"
+      - "tools/export_realesrgan_litert.py"
+  push:
+    branches:
+      - feature/graphics-access-architecture
+    paths:
+      - ".github/workflows/export-realesrgan-litert.yml"
+      - "tools/export_realesrgan_litert.py"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: realesrgan-litert-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  convert:
+    name: Convert and validate model
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - name: Checkout feature branch
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Download official x2plus checkpoint
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 3 \
+            "https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.1/RealESRGAN_x2plus.pth" \
+            --output RealESRGAN_x2plus.pth
+          echo "49fafd45f8fd7aa8d31ab2a22d14d91b536c34494a5cfe31eb5d89c2fa266abb  RealESRGAN_x2plus.pth" | sha256sum --check
+
+      - name: Install converter dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install torch litert-torch
+
+      - name: Record environment
+        run: |
+          python --version
+          python -m pip show torch litert-torch
+
+      - name: Convert and run numerical parity check
+        run: |
+          python tools/export_realesrgan_litert.py \
+            --checkpoint RealESRGAN_x2plus.pth \
+            --output dist/realesrgan_x2plus.tflite \
+            --tile-size 64 \
+            --convert
+
+      - name: Verify exported file
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s dist/realesrgan_x2plus.tflite
+          sha256sum dist/realesrgan_x2plus.tflite
+          ls -lh dist/realesrgan_x2plus.tflite
+
+      - name: Upload LiteRT model
+        uses: actions/upload-artifact@v4
+        with:
+          name: GTVisual-RealESRGAN-x2plus-LiteRT
+          path: dist/realesrgan_x2plus.tflite
+          if-no-files-found: error
+          retention-days: 30

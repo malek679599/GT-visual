@@ -1,25 +1,69 @@
-name: Android Debug APK
+name: GT Visual Android APK
 
 on:
   workflow_dispatch:
   push:
-    branches: [ main ]
+    branches:
+      - main
+      - feature/graphics-access-architecture
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gtvisual-android-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
+
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
-      - uses: gradle/actions/setup-gradle@v4
+
+      - uses: actions/setup-python@v5
         with:
-          gradle-version: '8.14.4'
+          python-version: '3.11'
+
+      - name: Set up compatible Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.13
+
+      - name: Download and verify RealESRGAN x2plus checkpoint
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 3 \
+            "https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.1/RealESRGAN_x2plus.pth" \
+            --output RealESRGAN_x2plus.pth
+          echo "49fafd45f8fd7aa8d31ab2a22d14d91b536c34494a5cfe31eb5d89c2fa266abb  RealESRGAN_x2plus.pth" | sha256sum --check
+
+      - name: Convert model to LiteRT and validate numerical parity
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install torch litert-torch
+          python tools/export_realesrgan_litert.py \
+            --checkpoint RealESRGAN_x2plus.pth \
+            --output app/src/main/assets/realesrgan_x2plus.tflite \
+            --tile-size 64 \
+            --convert
+          test -s app/src/main/assets/realesrgan_x2plus.tflite
+          sha256sum app/src/main/assets/realesrgan_x2plus.tflite
+
       - name: Build debug APK
-        run: gradle --no-daemon :app:assembleDebug
+        run: |
+          gradle --version
+          gradle --no-daemon :app:assembleDebug
+
       - uses: actions/upload-artifact@v4
         with:
-          name: GTVisual-debug-apk
+          name: GTVisual-AI-Upscaler-debug
           path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 30
