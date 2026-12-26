@@ -135,10 +135,13 @@ def main() -> int:
         edge_model = litert_torch.convert(wrapper, (sample,))
         edge_output = edge_model(sample)
         torch_output = wrapper(sample)
-        max_error = (torch_output - edge_output).abs().max().item()
-        mean_error = (torch_output - edge_output).abs().mean().item()
+        # LiteRT-Torch returns a NumPy array for the exported LiteRT model.
+        # Convert it to a tensor before computing parity metrics.
+        edge_tensor = torch.from_numpy(edge_output).to(dtype=torch_output.dtype)
+        max_error = (torch_output - edge_tensor).abs().max().item()
+        mean_error = (torch_output - edge_tensor).abs().mean().item()
         print(f"PyTorch/LiteRT comparison: max_abs={max_error:.8g}, mean_abs={mean_error:.8g}")
-        if not torch.allclose(torch_output, edge_output, atol=1e-4, rtol=1e-4):
+        if not torch.allclose(torch_output, edge_tensor, atol=1e-4, rtol=1e-4):
             raise RuntimeError("LiteRT output did not meet the initial numerical tolerance")
         args.output.parent.mkdir(parents=True, exist_ok=True)
         edge_model.export(str(args.output))
